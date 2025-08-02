@@ -1,0 +1,14 @@
+{
+  "anki_connect": {
+    "url": "http://localhost:8765",
+    "timeout": 30
+  },
+  "server": {
+    "name": "anki-mcp",
+    "log_level": "INFO"
+  },
+  "limits": {
+    "max_cards_per_query": 50,
+    "max_search_results": 100
+  }
+}
