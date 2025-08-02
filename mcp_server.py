@@ -33,6 +33,12 @@ def load_config():
         "limits": {
             "max_cards_per_query": 50,
             "max_search_results": 100
+        },
+        "write_operations": {
+            "enabled": True,
+            "require_confirmation": ["delete_cards", "delete_deck"],
+            "batch_size_limit": 100,
+            "backup_before_delete": False
         }
     }
     
@@ -65,6 +71,8 @@ logger = logging.getLogger(__name__)
 ANKI_CONNECT_URL = CONFIG["anki_connect"]["url"]
 ANKI_CONNECT_TIMEOUT = CONFIG["anki_connect"]["timeout"]
 MAX_CARDS_PER_QUERY = CONFIG["limits"]["max_cards_per_query"]
+WRITE_OPERATIONS_ENABLED = CONFIG["write_operations"]["enabled"]
+BATCH_SIZE_LIMIT = CONFIG["write_operations"]["batch_size_limit"]
 
 # Create MCP server instance
 server = Server(CONFIG["server"]["name"])
@@ -96,6 +104,46 @@ async def anki_connect_request(action: str, params: Dict[str, Any] = None) -> Di
         raise Exception(f"Failed to connect to AnkiConnect: {str(e)}")
     except Exception as e:
         raise Exception(f"AnkiConnect request failed: {str(e)}")
+
+# Helper functions for write operations
+def create_success_response(operation: str, result: Any, message: str = None) -> Dict[str, Any]:
+    """Create a standardized success response for write operations."""
+    return {
+        "success": True,
+        "operation": operation,
+        "result": result,
+        "message": message or f"{operation} completed successfully",
+        "timestamp": datetime.now().isoformat()
+    }
+
+def create_error_response(operation: str, error_type: str, message: str, details: Dict[str, Any] = None) -> Dict[str, Any]:
+    """Create a standardized error response for write operations."""
+    return {
+        "success": False,
+        "operation": operation,
+        "error": {
+            "type": error_type,
+            "message": message,
+            "details": details or {}
+        },
+        "timestamp": datetime.now().isoformat()
+    }
+
+def validate_write_operations_enabled(operation: str) -> None:
+    """Check if write operations are enabled."""
+    if not WRITE_OPERATIONS_ENABLED:
+        raise Exception(f"Write operations are disabled. Enable them in config to use {operation}.")
+
+def validate_confirmation_required(operation: str, confirmation: bool = False) -> None:
+    """Check if confirmation is required for destructive operations."""
+    if operation in CONFIG["write_operations"]["require_confirmation"]:
+        if not confirmation:
+            raise Exception(f"Confirmation required for {operation}. Set confirm_deletion=true to proceed.")
+
+def validate_batch_size(items: List[Any], operation: str) -> None:
+    """Validate batch operation size."""
+    if len(items) > BATCH_SIZE_LIMIT:
+        raise Exception(f"Batch size {len(items)} exceeds limit of {BATCH_SIZE_LIMIT} for {operation}.")
 
 # MCP Tool Definitions
 @server.list_tools()
@@ -194,6 +242,240 @@ async def handle_list_tools() -> List[Tool]:
                 "properties": {},
                 "required": []
             }
+        ),
+        # Write Operations - Card Creation
+        Tool(
+            name="create_card",
+            description="Create a single flashcard in a specified deck",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "deck_name": {"type": "string", "description": "Target deck name"},
+                    "model_name": {"type": "string", "description": "Note type/model name"},
+                    "fields": {
+                        "type": "object", 
+                        "description": "Field name-value pairs",
+                        "additionalProperties": {"type": "string"}
+                    },
+                    "tags": {
+                        "type": "array", 
+                        "items": {"type": "string"},
+                        "description": "Optional tags for the card"
+                    }
+                },
+                "required": ["deck_name", "model_name", "fields"]
+            }
+        ),
+        Tool(
+            name="create_cards_batch",
+            description="Create multiple cards in a single operation for efficiency",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "cards": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "deck_name": {"type": "string"},
+                                "model_name": {"type": "string"},
+                                "fields": {"type": "object"},
+                                "tags": {"type": "array", "items": {"type": "string"}}
+                            },
+                            "required": ["deck_name", "model_name", "fields"]
+                        }
+                    }
+                },
+                "required": ["cards"]
+            }
+        ),
+        # Write Operations - Card Updates
+        Tool(
+            name="update_card",
+            description="Update fields and tags of an existing card",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "note_id": {"type": "integer", "description": "Anki note ID"},
+                    "fields": {
+                        "type": "object",
+                        "description": "Fields to update (partial update supported)",
+                        "additionalProperties": {"type": "string"}
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Complete tags array (replaces existing tags)"
+                    }
+                },
+                "required": ["note_id"]
+            }
+        ),
+        Tool(
+            name="update_cards_batch",
+            description="Update multiple cards efficiently",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "updates": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "note_id": {"type": "integer"},
+                                "fields": {"type": "object"},
+                                "tags": {"type": "array", "items": {"type": "string"}}
+                            },
+                            "required": ["note_id"]
+                        }
+                    }
+                },
+                "required": ["updates"]
+            }
+        ),
+        # Write Operations - Card Management  
+        Tool(
+            name="suspend_cards",
+            description="Suspend cards to temporarily remove them from review",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "card_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "Array of card IDs to suspend"
+                    }
+                },
+                "required": ["card_ids"]
+            }
+        ),
+        Tool(
+            name="unsuspend_cards",
+            description="Unsuspend previously suspended cards",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "card_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "Array of card IDs to unsuspend"
+                    }
+                },
+                "required": ["card_ids"]
+            }
+        ),
+        Tool(
+            name="delete_cards",
+            description="Permanently delete cards (requires confirmation)",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "note_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "Array of note IDs to delete"
+                    },
+                    "confirm_deletion": {
+                        "type": "boolean",
+                        "description": "Must be true to confirm permanent deletion"
+                    }
+                },
+                "required": ["note_ids", "confirm_deletion"]
+            }
+        ),
+        # Write Operations - Deck Management
+        Tool(
+            name="create_deck",
+            description="Create a new deck or subdeck",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "deck_name": {
+                        "type": "string",
+                        "description": "Deck name (use :: for subdecks, e.g., 'Languages::Spanish')"
+                    }
+                },
+                "required": ["deck_name"]
+            }
+        ),
+        Tool(
+            name="move_cards_to_deck",
+            description="Move cards between decks",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "card_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "Array of card IDs to move"
+                    },
+                    "target_deck": {
+                        "type": "string",
+                        "description": "Target deck name"
+                    }
+                },
+                "required": ["card_ids", "target_deck"]
+            }
+        ),
+        Tool(
+            name="delete_deck",
+            description="Delete a deck and optionally its cards",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "deck_name": {"type": "string"},
+                    "delete_cards": {
+                        "type": "boolean",
+                        "description": "If true, delete cards; if false, move to default deck"
+                    },
+                    "confirm_deletion": {
+                        "type": "boolean",
+                        "description": "Must be true to confirm deck deletion"
+                    }
+                },
+                "required": ["deck_name", "delete_cards", "confirm_deletion"]
+            }
+        ),
+        # Write Operations - Tag Management
+        Tool(
+            name="add_tags_to_cards",
+            description="Add tags to multiple cards without replacing existing tags",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "note_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "Array of note IDs to tag"
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Tags to add"
+                    }
+                },
+                "required": ["note_ids", "tags"]
+            }
+        ),
+        Tool(
+            name="remove_tags_from_cards",
+            description="Remove specific tags from multiple cards",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "note_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "Array of note IDs"
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Tags to remove"
+                    }
+                },
+                "required": ["note_ids", "tags"]
+            }
         )
     ]
 
@@ -247,6 +529,59 @@ async def call_tool(name: str, arguments: Dict[str, Any]) -> List[TextContent]:
         
         elif name == "list_decks":
             result = await list_decks_function()
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        # Write Operations - Card Creation
+        elif name == "create_card":
+            result = await create_card_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        elif name == "create_cards_batch":
+            result = await create_cards_batch_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        # Write Operations - Card Updates
+        elif name == "update_card":
+            result = await update_card_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        elif name == "update_cards_batch":
+            result = await update_cards_batch_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        # Write Operations - Card Management
+        elif name == "suspend_cards":
+            result = await suspend_cards_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        elif name == "unsuspend_cards":
+            result = await unsuspend_cards_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        elif name == "delete_cards":
+            result = await delete_cards_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        # Write Operations - Deck Management
+        elif name == "create_deck":
+            result = await create_deck_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        elif name == "move_cards_to_deck":
+            result = await move_cards_to_deck_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        elif name == "delete_deck":
+            result = await delete_deck_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        # Write Operations - Tag Management
+        elif name == "add_tags_to_cards":
+            result = await add_tags_to_cards_function(**arguments)
+            return [TextContent(type="text", text=json.dumps(result, indent=2))]
+        
+        elif name == "remove_tags_from_cards":
+            result = await remove_tags_from_cards_function(**arguments)
             return [TextContent(type="text", text=json.dumps(result, indent=2))]
         
         else:
@@ -557,6 +892,313 @@ async def list_decks_function() -> Dict[str, Any]:
     except Exception as e:
         logger.error(f"Failed to list decks: {e}")
         return {"error": f"Failed to list decks: {str(e)}"}
+
+# ============================================================================
+# WRITE OPERATIONS - Card Creation
+# ============================================================================
+
+async def create_card_function(deck_name: str, model_name: str, fields: Dict[str, str], tags: List[str] = None) -> Dict[str, Any]:
+    """Create a single flashcard in a specified deck."""
+    try:
+        validate_write_operations_enabled("create_card")
+        
+        # Prepare note data
+        note_data = {
+            "deckName": deck_name,
+            "modelName": model_name,
+            "fields": fields,
+            "tags": tags or []
+        }
+        
+        # Create the note
+        result = await anki_connect_request("addNote", {"note": note_data})
+        
+        if result:
+            return create_success_response(
+                "create_card", 
+                {"note_id": result}, 
+                f"Card created successfully in deck '{deck_name}'"
+            )
+        else:
+            return create_error_response("create_card", "CreationError", "Failed to create card")
+            
+    except Exception as e:
+        logger.error(f"Failed to create card: {e}")
+        return create_error_response("create_card", "CreationError", str(e))
+
+async def create_cards_batch_function(cards: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Create multiple cards in a single operation for efficiency."""
+    try:
+        validate_write_operations_enabled("create_cards_batch")
+        validate_batch_size(cards, "create_cards_batch")
+        
+        # Prepare notes data
+        notes_data = []
+        for card in cards:
+            note_data = {
+                "deckName": card["deck_name"],
+                "modelName": card["model_name"],
+                "fields": card["fields"],
+                "tags": card.get("tags", [])
+            }
+            notes_data.append(note_data)
+        
+        # Create all notes
+        result = await anki_connect_request("addNotes", {"notes": notes_data})
+        
+        success_count = len([note_id for note_id in result if note_id is not None])
+        failure_count = len([note_id for note_id in result if note_id is None])
+        
+        return create_success_response(
+            "create_cards_batch",
+            {
+                "note_ids": result,
+                "success_count": success_count,
+                "failure_count": failure_count,
+                "total_attempted": len(cards)
+            },
+            f"Batch creation completed: {success_count} succeeded, {failure_count} failed"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to create cards batch: {e}")
+        return create_error_response("create_cards_batch", "BatchCreationError", str(e))
+
+# ============================================================================
+# WRITE OPERATIONS - Card Updates
+# ============================================================================
+
+async def update_card_function(note_id: int, fields: Dict[str, str] = None, tags: List[str] = None) -> Dict[str, Any]:
+    """Update fields and tags of an existing card."""
+    try:
+        validate_write_operations_enabled("update_card")
+        
+        # Update fields if provided
+        if fields:
+            update_data = {
+                "note": {
+                    "id": note_id,
+                    "fields": fields
+                }
+            }
+            await anki_connect_request("updateNoteFields", update_data)
+        
+        # Update tags if provided
+        if tags is not None:
+            await anki_connect_request("updateNoteTags", {
+                "note": note_id,
+                "tags": " ".join(tags)
+            })
+        
+        return create_success_response(
+            "update_card",
+            {"note_id": note_id, "updated_fields": bool(fields), "updated_tags": tags is not None},
+            f"Card {note_id} updated successfully"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to update card {note_id}: {e}")
+        return create_error_response("update_card", "UpdateError", str(e))
+
+async def update_cards_batch_function(updates: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Update multiple cards efficiently."""
+    try:
+        validate_write_operations_enabled("update_cards_batch")
+        validate_batch_size(updates, "update_cards_batch")
+        
+        success_count = 0
+        failure_count = 0
+        errors = []
+        
+        for update in updates:
+            try:
+                note_id = update["note_id"]
+                fields = update.get("fields")
+                tags = update.get("tags")
+                
+                # Update fields if provided
+                if fields:
+                    await anki_connect_request("updateNoteFields", {
+                        "note": {"id": note_id, "fields": fields}
+                    })
+                
+                # Update tags if provided
+                if tags is not None:
+                    await anki_connect_request("updateNoteTags", {
+                        "note": note_id,
+                        "tags": " ".join(tags)
+                    })
+                
+                success_count += 1
+                
+            except Exception as e:
+                failure_count += 1
+                errors.append(f"Note {note_id}: {str(e)}")
+        
+        return create_success_response(
+            "update_cards_batch",
+            {
+                "success_count": success_count,
+                "failure_count": failure_count,
+                "total_attempted": len(updates),
+                "errors": errors
+            },
+            f"Batch update completed: {success_count} succeeded, {failure_count} failed"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to update cards batch: {e}")
+        return create_error_response("update_cards_batch", "BatchUpdateError", str(e))
+
+# ============================================================================
+# WRITE OPERATIONS - Card Management
+# ============================================================================
+
+async def suspend_cards_function(card_ids: List[int]) -> Dict[str, Any]:
+    """Suspend cards to temporarily remove them from review."""
+    try:
+        validate_write_operations_enabled("suspend_cards")
+        
+        await anki_connect_request("suspend", {"cards": card_ids})
+        
+        return create_success_response(
+            "suspend_cards",
+            {"suspended_count": len(card_ids), "card_ids": card_ids},
+            f"Successfully suspended {len(card_ids)} cards"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to suspend cards: {e}")
+        return create_error_response("suspend_cards", "SuspendError", str(e))
+
+async def unsuspend_cards_function(card_ids: List[int]) -> Dict[str, Any]:
+    """Unsuspend previously suspended cards."""
+    try:
+        validate_write_operations_enabled("unsuspend_cards")
+        
+        await anki_connect_request("unsuspend", {"cards": card_ids})
+        
+        return create_success_response(
+            "unsuspend_cards",
+            {"unsuspended_count": len(card_ids), "card_ids": card_ids},
+            f"Successfully unsuspended {len(card_ids)} cards"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to unsuspend cards: {e}")
+        return create_error_response("unsuspend_cards", "UnsuspendError", str(e))
+
+async def delete_cards_function(note_ids: List[int], confirm_deletion: bool) -> Dict[str, Any]:
+    """Permanently delete cards (requires confirmation)."""
+    try:
+        validate_write_operations_enabled("delete_cards")
+        validate_confirmation_required("delete_cards", confirm_deletion)
+        
+        await anki_connect_request("deleteNotes", {"notes": note_ids})
+        
+        return create_success_response(
+            "delete_cards",
+            {"deleted_count": len(note_ids), "note_ids": note_ids},
+            f"Successfully deleted {len(note_ids)} notes"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to delete cards: {e}")
+        return create_error_response("delete_cards", "DeletionError", str(e))
+
+# ============================================================================
+# WRITE OPERATIONS - Deck Management
+# ============================================================================
+
+async def create_deck_function(deck_name: str) -> Dict[str, Any]:
+    """Create a new deck or subdeck."""
+    try:
+        validate_write_operations_enabled("create_deck")
+        
+        deck_id = await anki_connect_request("createDeck", {"deck": deck_name})
+        
+        return create_success_response(
+            "create_deck",
+            {"deck_id": deck_id, "deck_name": deck_name},
+            f"Successfully created deck '{deck_name}'"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to create deck {deck_name}: {e}")
+        return create_error_response("create_deck", "DeckCreationError", str(e))
+
+async def move_cards_to_deck_function(card_ids: List[int], target_deck: str) -> Dict[str, Any]:
+    """Move cards between decks."""
+    try:
+        validate_write_operations_enabled("move_cards_to_deck")
+        
+        await anki_connect_request("changeDeck", {"cards": card_ids, "deck": target_deck})
+        
+        return create_success_response(
+            "move_cards_to_deck",
+            {"moved_count": len(card_ids), "card_ids": card_ids, "target_deck": target_deck},
+            f"Successfully moved {len(card_ids)} cards to '{target_deck}'"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to move cards to deck {target_deck}: {e}")
+        return create_error_response("move_cards_to_deck", "MoveError", str(e))
+
+async def delete_deck_function(deck_name: str, delete_cards: bool, confirm_deletion: bool) -> Dict[str, Any]:
+    """Delete a deck and optionally its cards."""
+    try:
+        validate_write_operations_enabled("delete_deck")
+        validate_confirmation_required("delete_deck", confirm_deletion)
+        
+        await anki_connect_request("deleteDecks", {"decks": [deck_name], "cardsToo": delete_cards})
+        
+        return create_success_response(
+            "delete_deck",
+            {"deck_name": deck_name, "deleted_cards": delete_cards},
+            f"Successfully deleted deck '{deck_name}'" + (" and its cards" if delete_cards else "")
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to delete deck {deck_name}: {e}")
+        return create_error_response("delete_deck", "DeckDeletionError", str(e))
+
+# ============================================================================
+# WRITE OPERATIONS - Tag Management
+# ============================================================================
+
+async def add_tags_to_cards_function(note_ids: List[int], tags: List[str]) -> Dict[str, Any]:
+    """Add tags to multiple cards without replacing existing tags."""
+    try:
+        validate_write_operations_enabled("add_tags_to_cards")
+        
+        await anki_connect_request("addTags", {"notes": note_ids, "tags": " ".join(tags)})
+        
+        return create_success_response(
+            "add_tags_to_cards",
+            {"tagged_count": len(note_ids), "note_ids": note_ids, "tags_added": tags},
+            f"Successfully added tags {tags} to {len(note_ids)} notes"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to add tags to cards: {e}")
+        return create_error_response("add_tags_to_cards", "TaggingError", str(e))
+
+async def remove_tags_from_cards_function(note_ids: List[int], tags: List[str]) -> Dict[str, Any]:
+    """Remove specific tags from multiple cards."""
+    try:
+        validate_write_operations_enabled("remove_tags_from_cards")
+        
+        await anki_connect_request("removeTags", {"notes": note_ids, "tags": " ".join(tags)})
+        
+        return create_success_response(
+            "remove_tags_from_cards",
+            {"untagged_count": len(note_ids), "note_ids": note_ids, "tags_removed": tags},
+            f"Successfully removed tags {tags} from {len(note_ids)} notes"
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to remove tags from cards: {e}")
+        return create_error_response("remove_tags_from_cards", "UntaggingError", str(e))
 
 async def main():
     """Run the MCP server."""

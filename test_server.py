@@ -77,11 +77,13 @@ async def main():
         print("1. Configure Claude Desktop with the provided config")
         print("2. Restart Claude Desktop")
         print("3. Ask Claude to analyze your Anki data!")
-        print("\n💡 New Architecture:")
-        print("   • Server provides structured Anki data")
-        print("   • Claude handles all AI analysis")
+        
+        print("\n💡 Architecture:")
+        print("   • Server provides structured Anki data access (read + write)")
+        print("   • Claude handles all AI analysis and decision making")
         print("   • No external AI dependencies needed")
-        print("   • More reliable and faster responses")
+        print("   • Comprehensive CRUD operations for Anki management")
+        print("   • Safe write operations with validation and confirmation")
     else:
         print("⚠️  Some tests failed. Check the errors above.")
         print("\nCommon fixes:")

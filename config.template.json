@@ -10,5 +10,11 @@
   "limits": {
     "max_cards_per_query": 50,
     "max_search_results": 100
+  },
+  "write_operations": {
+    "enabled": true,
+    "require_confirmation": ["delete_cards", "delete_deck"],
+    "batch_size_limit": 100,
+    "backup_before_delete": false
   }
 }

@@ -1,7 +1,7 @@
 # Anki MCP Data Bridge Setup & Integration Guide
 
 ## Overview
-This is a **MCP (Model Context Protocol) data bridge** that allows Claude Desktop to access your Anki flashcard data via JSON-RPC over stdin/stdout. The server provides structured data - **Claude handles all analysis**.
+This is a **comprehensive MCP (Model Context Protocol) data bridge** that provides full CRUD (Create, Read, Update, Delete) access to your Anki flashcard data via JSON-RPC over stdin/stdout. The server acts as a complete Anki management interface - **Claude handles all analysis and decision-making**.
 
 ## 🚀 Quick Start
 
@@ -158,12 +158,13 @@ Close Claude Desktop completely and reopen it.
 **Step 4: Verify Integration**
 Ask Claude: *"Can you help me analyze my Anki decks?"*
 
-Claude should now have access to 6 MCP tools for Anki data retrieval.
+Claude should now have access to 18 MCP tools for comprehensive Anki management (6 read + 12 write operations).
 
 ## Available MCP Tools
 
-Once configured, Claude Desktop will have access to these 6 comprehensive Anki data tools:
+Once configured, Claude Desktop will have access to these **18 comprehensive Anki management tools**:
 
+### 📖 **Read Operations (6 tools)**
 | Tool | Description | Example Usage |
 |------|-------------|---------------|
 | `get_card_data` | Retrieve detailed information about a specific card | *"Get data for card ID 1234567890"* |
@@ -172,6 +173,40 @@ Once configured, Claude Desktop will have access to these 6 comprehensive Anki d
 | `get_lapsed_cards` | Get recently failed cards for review | *"Show me cards I failed in the last week"* |
 | `search_cards` | Search cards using Anki's search syntax | *"Find all cards tagged 'difficult'"* |
 | `list_decks` | List all available decks with basic information | *"What decks do I have?"* |
+
+### ✏️ **Write Operations (12 tools)**
+
+#### **Card Creation**
+| Tool | Description | Example Usage |
+|------|-------------|---------------|
+| `create_card` | Create a single flashcard in a specified deck | *"Create a card with 'bonjour' on front and 'hello' on back"* |
+| `create_cards_batch` | Create multiple cards efficiently in one operation | *"Create 20 vocabulary cards from this list"* |
+
+#### **Card Updates**
+| Tool | Description | Example Usage |
+|------|-------------|---------------|
+| `update_card` | Update fields and tags of an existing card | *"Update card 123 to fix the pronunciation"* |
+| `update_cards_batch` | Update multiple cards efficiently | *"Add audio pronunciations to all Spanish cards"* |
+
+#### **Card Management**
+| Tool | Description | Example Usage |
+|------|-------------|---------------|
+| `suspend_cards` | Suspend cards to remove them from review temporarily | *"Suspend all cards I keep getting wrong"* |
+| `unsuspend_cards` | Unsuspend previously suspended cards | *"Unsuspend my anatomy cards for next week's exam"* |
+| `delete_cards` | Permanently delete cards (requires confirmation) | *"Delete all duplicate cards in my German deck"* |
+
+#### **Deck Management**
+| Tool | Description | Example Usage |
+|------|-------------|---------------|
+| `create_deck` | Create a new deck or subdeck | *"Create a new deck called 'MCAT Biology'"* |
+| `move_cards_to_deck` | Move cards between decks | *"Move difficult chemistry cards to a separate deck"* |
+| `delete_deck` | Delete a deck and optionally its cards | *"Delete my old French deck and move cards to archive"* |
+
+#### **Tag Management**
+| Tool | Description | Example Usage |
+|------|-------------|---------------|
+| `add_tags_to_cards` | Add tags to multiple cards without replacing existing ones | *"Tag all anatomy cards with 'medical' and 'memorize'"* |
+| `remove_tags_from_cards` | Remove specific tags from multiple cards | *"Remove 'easy' tag from cards I now find difficult"* |
 
 ### 📊 Rich Data Structures
 
@@ -222,25 +257,66 @@ This detailed data allows Claude to perform sophisticated analysis that was impo
 
 ### Example Conversations with Claude
 
+#### **Advanced Analysis & Action**
 ```
-You: "Can you analyze my Spanish vocabulary deck and tell me which cards need improvement?"
+You: "Can you analyze my Spanish vocabulary deck and help me reorganize it?"
 
 Claude: *Uses get_deck_overview and get_deck_cards tools to retrieve data*
-"I retrieved data for 247 cards from your Spanish deck. Based on the statistics:
-- 15% of cards have ease factors below 2.0 (indicating difficulty)
+"I analyzed your 247 Spanish cards and found several improvement opportunities:
+
+📊 Analysis:
+- 15% of cards have ease factors below 2.0 (indicating difficulty)  
 - 23 cards have been lapsed more than 3 times
-- Cards with longest intervals show good retention
-Here are the specific cards that need attention..."
+- 45 cards are missing pronunciation tags
+
+🔧 Recommended Actions:
+1. Move 23 difficult cards to a separate 'Spanish - Review' deck
+2. Add 'pronunciation' tags to cards missing audio
+3. Update 12 cards with better mnemonics
+
+Should I execute these changes?"
+
+You: "Yes, please do that"
+
+Claude: *Uses create_deck, move_cards_to_deck, add_tags_to_cards, and update_cards_batch*
+"✅ Created 'Spanish - Review' deck
+✅ Moved 23 difficult cards  
+✅ Tagged 45 cards with 'pronunciation'
+✅ Updated 12 cards with better content
+Your Spanish deck is now better organized for effective learning!"
 ```
 
+#### **Bulk Content Creation**
 ```
-You: "Show me all the cards I failed in the last 7 days so I can review them"
+You: "Create flashcards for these 50 biology terms I need to memorize"
 
-Claude: *Uses get_lapsed_cards tool to retrieve failure data*
-"I found 12 cards you failed in the last 7 days. Here's the detailed analysis:
-1. Spanish: 'perro' → 'dog' (3 lapses, ease factor: 1.8)
-2. French: 'bonjour' → 'hello' (2 lapses, ease factor: 2.1)
-Based on the patterns, I recommend..."
+Claude: *Uses create_cards_batch tool*
+"I'll create 50 biology flashcards in your Biology deck. Each card will have:
+- Front: Term name
+- Back: Definition + context
+- Tags: 'biology', 'exam', 'memorize'
+
+Creating cards now..."
+*Creates all 50 cards efficiently*
+"✅ Created 50 biology flashcards! They're ready for review."
+```
+
+#### **Smart Deck Management**
+```
+You: "I want to reorganize my medical school cards - separate by subject and difficulty"
+
+Claude: *Uses get_deck_cards, search_cards, then create_deck and move_cards_to_deck*
+"I'll reorganize your 500+ medical cards into a structured system:
+
+📁 Created deck structure:
+- Medical::Anatomy::Easy (120 cards)
+- Medical::Anatomy::Difficult (45 cards)  
+- Medical::Physiology::Easy (95 cards)
+- Medical::Physiology::Difficult (38 cards)
+- Medical::Pharmacology (85 cards)
+
+✅ Moved all cards to appropriate decks based on subject and performance
+Your medical cards are now organized for optimal study efficiency!"
 ```
 
 ```
@@ -308,6 +384,12 @@ asyncio.run(use_anki_tools())
      "limits": {
        "max_cards_per_query": 50,
        "max_search_results": 100
+     },
+     "write_operations": {
+       "enabled": true,
+       "require_confirmation": ["delete_cards", "delete_deck"],
+       "batch_size_limit": 100,
+       "backup_before_delete": false
      }
    }
    ```
@@ -353,6 +435,10 @@ The server loads configuration in this order (later overrides earlier):
 | `server.log_level` | `INFO` | Logging level (DEBUG/INFO/WARNING/ERROR) |
 | `limits.max_cards_per_query` | `50` | Maximum cards returned per query |
 | `limits.max_search_results` | `100` | Maximum search results |
+| `write_operations.enabled` | `true` | Enable/disable write operations |
+| `write_operations.require_confirmation` | `["delete_cards", "delete_deck"]` | Operations requiring explicit confirmation |
+| `write_operations.batch_size_limit` | `100` | Maximum items per batch operation |
+| `write_operations.backup_before_delete` | `false` | Create backup before destructive operations |
 
 ## Troubleshooting
 
@@ -535,28 +621,53 @@ For advanced customization, edit `mcp_server.py` to:
 - Enhance data structures with additional fields  
 - Implement custom error handling or logging
 
-## 📋 Summary: Why This Architecture is Better
+## 📋 Summary: Complete Anki Management Solution
 
-### ❌ **Old Approach (Broken)**
+### 🎯 **What You Can Do Now**
+
+#### **📊 Smart Analysis**
+- Analyze deck performance and identify problem cards
+- Get detailed statistics and learning insights  
+- Find patterns in your study habits
+
+#### **⚡ Intelligent Automation**
+- Bulk create cards from lists or notes
+- Automatically reorganize decks by difficulty/subject
+- Batch update tags and content across multiple cards
+
+#### **🔧 Powerful Management**
+- Create and manage decks with subdecks
+- Move cards between decks intelligently
+- Suspend/unsuspend cards based on criteria
+- Clean up duplicate or outdated content
+
+#### **🛡️ Safe Operations**
+- Confirmation required for destructive operations
+- Batch size limits prevent overwhelming Anki
+- Detailed error messages for troubleshooting
+- Atomic operations where possible
+
+### 🏗️ **Architecture Advantages**
+
 ```
-Your Question → MCP Server → Calls Gemini API → Returns AI Analysis
-                    ↓
-            Often failed with API errors, quota issues, model changes
+Claude ←→ MCP Server ←→ AnkiConnect ←→ Anki
+  🧠        🌉          📡         💾
+  AI       Data      Protocol    Database
+Analysis   Bridge     Layer      Storage
 ```
 
-### ✅ **New Approach (Reliable)**  
-```
-Your Question → MCP Server → Returns Rich Anki Data → Claude Analyzes
-                    ↓
-            Always works, rich data, sophisticated analysis
-```
+- **🧠 Claude**: Handles all analysis, decision-making, and user interaction
+- **🌉 MCP Server**: Provides complete CRUD operations as a data bridge
+- **📡 AnkiConnect**: Reliable protocol for Anki communication  
+- **💾 Anki**: Your flashcard database remains local and secure
 
-### 🎯 **Key Benefits**
-- **🚀 Faster**: No external API calls
-- **🛡️ More Reliable**: No external dependencies to fail
-- **💰 No Costs**: No API usage fees
-- **📊 Richer Data**: More detailed information than before
-- **🔧 Simpler Setup**: No API keys to manage
-- **⚡ Better Analysis**: Claude can perform any analysis you request
+### 🚀 **Key Benefits**
+- **📈 Complete Control**: Full read/write access to your Anki data
+- **🤖 AI-Powered**: Claude can analyze and act on your behalf
+- **⚡ Efficient**: Batch operations for large-scale changes
+- **🛡️ Safe**: Validation and confirmation for destructive operations
+- **🏠 Local**: All data stays on your machine
+- **🔧 Configurable**: Customize limits and safety features
+- **📊 Rich Data**: Access to all card metadata and statistics
 
-**This server now follows proper MCP architecture: data bridge servers provide data, AI assistants provide intelligence.**
+**This is the most comprehensive Anki automation solution available - combining the power of Claude's intelligence with complete control over your flashcard data.**
